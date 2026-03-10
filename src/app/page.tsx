@@ -1,4 +1,25 @@
+'use client';
+
+import { useState, useEffect } from 'react';
 import { mockAssets, mockAlerts, getStatusColor, getSeverityColor, type Asset, type Alert } from '@/lib/types';
+
+interface GitHubRepoData {
+  repo: string;
+  name: string;
+  latestCommit: {
+    sha: string;
+    message: string;
+    author: string;
+    date: string;
+    url: string;
+  } | null;
+  ciStatus: {
+    name: string;
+    conclusion: string;
+    branch: string;
+    url: string;
+  } | null;
+}
 
 function AssetCard({ asset }: { asset: Asset }) {
   const statusColor = getStatusColor(asset.status);
@@ -77,16 +98,82 @@ function StatusBadge({ status }: { status: string }) {
     degraded: 'bg-yellow-500/20 text-yellow-400',
     critical: 'bg-red-500/20 text-red-400',
     unknown: 'bg-gray-500/20 text-gray-400',
+    success: 'bg-green-500/20 text-green-400',
+    failure: 'bg-red-500/20 text-red-400',
+    pending: 'bg-yellow-500/20 text-yellow-400',
   };
   
+  const colorKey = status.toLowerCase() as keyof typeof colors;
+  const colorClass = colors[colorKey] || colors.unknown;
+  
   return (
-    <span className={`px-2 py-1 rounded text-xs font-medium ${colors[status as keyof typeof colors] || colors.unknown}`}>
+    <span className={`px-2 py-1 rounded text-xs font-medium ${colorClass}`}>
       {status.toUpperCase()}
     </span>
   );
 }
 
+function GitHubCard({ repo }: { repo: GitHubRepoData }) {
+  const ciConclusion = repo.ciStatus?.conclusion || 'unknown';
+  
+  return (
+    <div className="bg-gray-900 border border-gray-800 rounded-xl p-4 hover:border-gray-700 transition-all">
+      <div className="flex items-center justify-between mb-3">
+        <div className="flex items-center gap-2">
+          <span className="text-lg">🐙</span>
+          <span className="font-semibold text-white">{repo.name}</span>
+        </div>
+        {repo.ciStatus && (
+          <StatusBadge status={repo.ciStatus.conclusion} />
+        )}
+      </div>
+      
+      {repo.latestCommit && (
+        <div className="mb-3">
+          <div className="text-xs text-gray-500 mb-1">Latest Commit</div>
+          <div className="flex items-center gap-2">
+            <code className="text-xs bg-gray-800 px-1.5 py-0.5 rounded text-purple-400">
+              {repo.latestCommit.sha}
+            </code>
+            <span className="text-xs text-gray-400 truncate flex-1">
+              {repo.latestCommit.message}
+            </span>
+          </div>
+        </div>
+      )}
+      
+      {repo.ciStatus && (
+        <div className="pt-2 border-t border-gray-800">
+          <div className="text-xs text-gray-500">CI: {repo.ciStatus.name}</div>
+          <div className="text-xs text-gray-400">
+            Branch: {repo.ciStatus.branch}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
 export default function Home() {
+  const [githubData, setGitHubData] = useState<GitHubRepoData[]>([]);
+  const [githubLoading, setGitHubLoading] = useState(true);
+  const [githubError, setGitHubError] = useState(false);
+  
+  useEffect(() => {
+    fetch('/api/github')
+      .then(res => res.json())
+      .then(data => {
+        if (data.repos) {
+          setGitHubData(data.repos);
+        }
+        setGitHubLoading(false);
+      })
+      .catch(() => {
+        setGitHubError(true);
+        setGitHubLoading(false);
+      });
+  }, []);
+  
   const criticalCount = mockAlerts.filter(a => a.severity === 'critical' && !a.acknowledged).length;
   const warningCount = mockAlerts.filter(a => a.severity === 'warning' && !a.acknowledged).length;
   const healthyCount = mockAssets.filter(a => a.status === 'healthy').length;
@@ -154,6 +241,24 @@ export default function Home() {
               <AlertCard key={alert.id} alert={alert} />
             ))}
           </div>
+        </section>
+        
+        {/* GitHub Integration */}
+        <section className="mt-10">
+          <h2 className="text-lg font-semibold mb-4 flex items-center gap-2">
+            <span>🐙</span> GitHub Status
+          </h2>
+          {githubLoading ? (
+            <div className="text-gray-500 text-sm">Loading GitHub data...</div>
+          ) : githubError ? (
+            <div className="text-red-400 text-sm">Failed to load GitHub data</div>
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              {githubData.map(repo => (
+                <GitHubCard key={repo.repo} repo={repo} />
+              ))}
+            </div>
+          )}
         </section>
       </main>
     </div>
